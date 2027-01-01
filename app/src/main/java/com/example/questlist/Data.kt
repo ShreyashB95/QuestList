@@ -29,7 +29,8 @@ data class Goal(
     val id: Long,
     val title: String,
     val category: Category,
-    val donePeriod: String = ""
+    val donePeriod: String = "",
+    val reminderAt: Long? = null
 ) {
     val isDone: Boolean get() = donePeriod == category.period()
 }
@@ -99,13 +100,23 @@ object Repo {
             .edit().putString(KEY, encode(next)).apply()
     }
 
-    fun add(context: Context, title: String, category: Category) = change(context) {
-        it.copy(goals = it.goals + Goal(System.currentTimeMillis(), title.trim(), category))
+    fun add(context: Context, title: String, category: Category, reminderAt: Long? = null) {
+        val id = System.currentTimeMillis()
+        val cleanTitle = title.trim()
+        change(context) {
+            it.copy(goals = it.goals + Goal(id, cleanTitle, category, reminderAt = reminderAt))
+        }
+        if (reminderAt != null && reminderAt > System.currentTimeMillis()) {
+            ReminderScheduler.scheduleReminder(context, id.toInt(), cleanTitle, reminderAt)
+        }
     }
 
-    /** Deleting keeps the XP already earned. */
-    fun delete(context: Context, id: Long) = change(context) { s ->
-        s.copy(goals = s.goals.filterNot { it.id == id })
+    /** Deleting keeps the XP already earned and cancels any reminder. */
+    fun delete(context: Context, id: Long) {
+        ReminderScheduler.cancelReminder(context, id.toInt())
+        change(context) { s ->
+            s.copy(goals = s.goals.filterNot { it.id == id })
+        }
     }
 
     /** Ticking adds XP, unticking takes it back. */
@@ -113,15 +124,16 @@ object Repo {
     fun toggle(context: Context, id: Long): Win? {
         var win: Win? = null
         change(context) { s ->
-        val goal = s.goals.find { it.id == id } ?: return@change s
-        val wasDone = goal.isDone
-        val updated = goal.copy(donePeriod = if (wasDone) "" else goal.category.period())
-        val xp = maxOf(0, s.xp + if (wasDone) -goal.category.xp else goal.category.xp)
-        if (!wasDone) {
-            val rank = if (Levels.level(xp) > Levels.level(s.xp)) Levels.title(xp) else null
-            win = Win(goal.title, goal.category.xp, rank)
-        }
-        s.copy(goals = s.goals.map { if (it.id == id) updated else it }, xp = xp)
+            val goal = s.goals.find { it.id == id } ?: return@change s
+            val wasDone = goal.isDone
+            val updated = goal.copy(donePeriod = if (wasDone) "" else goal.category.period())
+            val xp = maxOf(0, s.xp + if (wasDone) -goal.category.xp else goal.category.xp)
+            if (!wasDone) {
+                ReminderScheduler.cancelReminder(context, id.toInt())
+                val rank = if (Levels.level(xp) > Levels.level(s.xp)) Levels.title(xp) else null
+                win = Win(goal.title, goal.category.xp, rank)
+            }
+            s.copy(goals = s.goals.map { if (it.id == id) updated else it }, xp = xp)
         }
         return win
     }
@@ -130,7 +142,10 @@ object Repo {
         s.copy(xp = 0, goals = s.goals.map { it.copy(donePeriod = "") })
     }
 
-    fun eraseAll(context: Context) = change(context) { AppState() }
+    fun eraseAll(context: Context) {
+        state(context).value.goals.forEach { ReminderScheduler.cancelReminder(context, it.id.toInt()) }
+        change(context) { AppState() }
+    }
 
     fun nextWidgetCategory(context: Context) = change(context) {
         val all = Category.entries
@@ -149,6 +164,7 @@ object Repo {
                 put(
                     JSONObject().put("id", it.id).put("title", it.title)
                         .put("category", it.category.name).put("done", it.donePeriod)
+                        .put("reminderAt", it.reminderAt ?: JSONObject.NULL)
                 )
             }
         })
@@ -160,9 +176,11 @@ object Repo {
         return AppState(
             goals = (0 until array.length()).map { i ->
                 val g = array.getJSONObject(i)
+                val rem = if (g.has("reminderAt") && !g.isNull("reminderAt")) g.getLong("reminderAt") else null
                 Goal(
                     g.getLong("id"), g.getString("title"),
-                    Category.valueOf(g.getString("category")), g.getString("done")
+                    Category.valueOf(g.getString("category")), g.getString("done"),
+                    rem
                 )
             },
             xp = json.getInt("xp"),
