@@ -1,0 +1,175 @@
+package com.example.questlist
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.launch
+
+val Purple = Color(0xFF6C4DF6)
+val Cream = Color(0xFFFFF9F0)
+val Ink = Color(0xFF1F1B2E)
+val Gold = Color(0xFFFFB020)
+val Lavender = Color(0xFFEDE8FF)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Purple, background = Cream, surface = Cream,
+                    onBackground = Ink, onSurface = Ink, secondaryContainer = Lavender
+                )
+            ) { QuestScreen() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Repo.refresh(this) // picks up a new day
+    }
+}
+
+@Composable
+fun QuestScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by remember { Repo.state(context) }.collectAsState()
+    var selected by rememberSaveable { mutableStateOf(Category.DAILY) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+
+    // Keep the widget in step with every change made in the app.
+    LaunchedEffect(state) { QuestWidget().updateAll(context) }
+
+    Scaffold(
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { adding = true },
+                containerColor = Purple,
+                contentColor = Color.White
+            ) { Text("+  Add goal") }
+        }
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            LevelCard(state.xp)
+            ScrollableTabRow(selectedTabIndex = selected.ordinal, edgePadding = 12.dp) {
+                Category.entries.forEach {
+                    Tab(
+                        selected = it == selected,
+                        onClick = { selected = it },
+                        text = { Text(it.label, fontSize = 16.sp) }
+                    )
+                }
+            }
+
+            val goals = state.inCategory(selected)
+            Column(Modifier.padding(16.dp)) {
+                Text("${goals.count { it.isDone }} of ${goals.size} done  •  +${selected.xp} XP each")
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { state.progress(selected) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                    color = Purple,
+                    trackColor = Lavender
+                )
+            }
+
+            if (goals.isEmpty()) {
+                Text("No goals here yet. Add your first one.", Modifier.padding(16.dp))
+            }
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(goals, key = { it.id }) { goal ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = goal.isDone,
+                                onCheckedChange = {
+                                    Repo.toggle(context, goal.id)
+                                    scope.launch { QuestWidget().updateAll(context) }
+                                }
+                            )
+                            Text(
+                                goal.title,
+                                Modifier.weight(1f),
+                                fontSize = 17.sp,
+                                textDecoration = if (goal.isDone) TextDecoration.LineThrough else null
+                            )
+                            TextButton(onClick = { Repo.delete(context, goal.id) }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (adding) {
+        var title by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("New ${selected.label.lowercase()} goal") },
+            text = {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Goal") })
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = title.isNotBlank(),
+                    onClick = {
+                        Repo.add(context, title, selected)
+                        adding = false
+                    }
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun LevelCard(xp: Int) {
+    Card(
+        Modifier.fillMaxWidth().padding(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Purple, contentColor = Color.White),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Level ${Levels.level(xp)}")
+            Text(Levels.title(xp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { Levels.progress(xp) },
+                modifier = Modifier.fillMaxWidth().height(12.dp),
+                color = Gold,
+                trackColor = Color.White.copy(alpha = 0.3f)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("${Levels.xpIntoLevel(xp)} / ${Levels.xpForLevel(xp)} XP to next level")
+        }
+    }
+}
