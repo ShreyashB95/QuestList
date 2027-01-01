@@ -15,16 +15,23 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionName = "1.1"
     }
-    // GitHub builds are signed with your permanent key (see build.yml).
-    val keyFile = rootProject.file("questlist.keystore")
-    if (keyFile.exists()) {
-        signingConfigs.getByName("debug") {
-            storeFile = keyFile
-            storePassword = "questlist"
-            keyAlias = "questlist"
-            keyPassword = "questlist"
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("release.keystore")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
         }
     }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
