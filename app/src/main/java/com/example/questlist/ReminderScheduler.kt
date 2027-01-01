@@ -7,11 +7,21 @@ import android.content.Intent
 import android.os.Build
 
 object ReminderScheduler {
-    fun scheduleReminder(context: Context, taskId: Int, taskTitle: String, triggerAtMillis: Long) {
+    fun scheduleReminder(
+        context: Context,
+        goalId: Long,
+        taskTitle: String,
+        triggerAtMillis: Long,
+        isDaily: Boolean = false
+    ) {
+        val taskId = goalId.toInt()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderReceiver.ACTION_REMINDER
+            putExtra("GOAL_ID", goalId)
             putExtra("TASK_ID", taskId)
             putExtra("TASK_TITLE", taskTitle)
+            putExtra("IS_DAILY", isDaily)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -27,9 +37,12 @@ object ReminderScheduler {
         }
     }
 
-    fun cancelReminder(context: Context, taskId: Int) {
+    fun cancelReminder(context: Context, goalId: Long) {
+        val taskId = goalId.toInt()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, ReminderReceiver::class.java)
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderReceiver.ACTION_REMINDER
+        }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             taskId,
