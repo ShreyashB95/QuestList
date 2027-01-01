@@ -75,6 +75,7 @@ fun QuestScreen() {
     var win by remember { mutableStateOf<Win?>(null) }
 
     val reminderFormatter = remember { DateTimeFormatter.ofPattern("MMM d, h:mm a") }
+    val timeOnlyFormatter = remember { DateTimeFormatter.ofPattern("h:mm a") }
 
     // Keep the widget in step with every change made in the app.
     LaunchedEffect(state) { QuestWidget().updateAll(context) }
@@ -146,12 +147,16 @@ fun QuestScreen() {
                                         textDecoration = if (goal.isDone) TextDecoration.LineThrough else null
                                     )
                                     goal.reminderAt?.let { millis ->
-                                        val timeText = Instant.ofEpochMilli(millis)
+                                        val dt = Instant.ofEpochMilli(millis)
                                             .atZone(ZoneId.systemDefault())
                                             .toLocalDateTime()
-                                            .format(reminderFormatter)
+                                        val label = if (goal.repeatDaily) {
+                                            "🔁 Daily at ${dt.format(timeOnlyFormatter)}"
+                                        } else {
+                                            "⏰ ${dt.format(reminderFormatter)}"
+                                        }
                                         Text(
-                                            "⏰ $timeText",
+                                            label,
                                             fontSize = 13.sp,
                                             color = if (goal.isDone) Color.Gray else Purple
                                         )
@@ -173,6 +178,7 @@ fun QuestScreen() {
     if (adding) {
         var title by rememberSaveable { mutableStateOf("") }
         var reminderAt by rememberSaveable { mutableStateOf<Long?>(null) }
+        var repeatDaily by rememberSaveable { mutableStateOf(false) }
 
         fun openDateTimePicker() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -221,22 +227,37 @@ fun QuestScreen() {
                             val label = reminderAt?.let {
                                 val dt = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime()
                                 "⏰ ${dt.format(reminderFormatter)}"
-                            } ?: "⏰ Set reminder"
-                            Text(label)
-                        }
-                        if (reminderAt != null) {
-                            TextButton(onClick = { reminderAt = null }) {
-                                Text("Clear")
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
+} ?: "⏰ Set reminder"
+Text(label)
+}
+if (reminderAt != null) {
+TextButton(onClick = {
+reminderAt = null
+repeatDaily = false
+}) {
+Text("Clear")
+}
+}
+}
+if (selected == Category.DAILY && reminderAt != null) {
+Row(
+Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("Repeat daily", Modifier.weight(1f))
+Switch(
+checked = repeatDaily,
+onCheckedChange = { repeatDaily = it }
+)
+}
+}
+}
+},
+confirmButton = {
 TextButton(
 enabled = title.isNotBlank(),
 onClick = {
-Repo.add(context, title, selected, reminderAt)
+Repo.add(context, title, selected, reminderAt, repeatDaily)
 adding = false
 }
 ) { Text("Add") }
