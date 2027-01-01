@@ -1,5 +1,7 @@
 package com.example.questlist
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,6 +34,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -56,9 +61,13 @@ fun QuestScreen() {
     var selected by rememberSaveable { mutableStateOf(Category.DAILY) }
     var adding by rememberSaveable { mutableStateOf(false) }
 
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var win by remember { mutableStateOf<Win?>(null) }
+
     // Keep the widget in step with every change made in the app.
     LaunchedEffect(state) { QuestWidget().updateAll(context) }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -69,7 +78,7 @@ fun QuestScreen() {
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            LevelCard(state.xp)
+            LevelCard(state.xp, onSettings = { settings = true })
             ScrollableTabRow(selectedTabIndex = selected.ordinal, edgePadding = 12.dp) {
                 Category.entries.forEach {
                     Tab(
@@ -111,7 +120,10 @@ fun QuestScreen() {
                             Checkbox(
                                 checked = goal.isDone,
                                 onCheckedChange = {
-                                    Repo.toggle(context, goal.id)
+                                    Repo.toggle(context, goal.id)?.let {
+                                        win = it
+                                        Celebrate.playSound(context)
+                                    }
                                     scope.launch { QuestWidget().updateAll(context) }
                                 }
                             )
@@ -128,6 +140,11 @@ fun QuestScreen() {
             }
         }
     }
+
+    win?.let { CelebrationOverlay(it) { win = null } }
+    }
+
+    if (settings) SettingsDialog { settings = false }
 
     if (adding) {
         var title by rememberSaveable { mutableStateOf("") }
@@ -152,14 +169,17 @@ fun QuestScreen() {
 }
 
 @Composable
-fun LevelCard(xp: Int) {
+fun LevelCard(xp: Int, onSettings: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().padding(16.dp),
         colors = CardDefaults.cardColors(containerColor = Purple, contentColor = Color.White),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(Modifier.padding(20.dp)) {
-            Text("Level ${Levels.level(xp)}")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Level ${Levels.level(xp)}", Modifier.weight(1f))
+                TextButton(onClick = onSettings) { Text("⚙ Settings", color = Color.White) }
+            }
             Text(Levels.title(xp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(

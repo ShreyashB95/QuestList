@@ -109,15 +109,28 @@ object Repo {
     }
 
     /** Ticking adds XP, unticking takes it back. */
-    fun toggle(context: Context, id: Long) = change(context) { s ->
+    /** Returns what to celebrate, or null if the goal was unticked. */
+    fun toggle(context: Context, id: Long): Win? {
+        var win: Win? = null
+        change(context) { s ->
         val goal = s.goals.find { it.id == id } ?: return@change s
         val wasDone = goal.isDone
         val updated = goal.copy(donePeriod = if (wasDone) "" else goal.category.period())
-        s.copy(
-            goals = s.goals.map { if (it.id == id) updated else it },
-            xp = maxOf(0, s.xp + if (wasDone) -goal.category.xp else goal.category.xp)
-        )
+        val xp = maxOf(0, s.xp + if (wasDone) -goal.category.xp else goal.category.xp)
+        if (!wasDone) {
+            val rank = if (Levels.level(xp) > Levels.level(s.xp)) Levels.title(xp) else null
+            win = Win(goal.title, goal.category.xp, rank)
+        }
+        s.copy(goals = s.goals.map { if (it.id == id) updated else it }, xp = xp)
+        }
+        return win
     }
+
+    fun resetProgress(context: Context) = change(context) { s ->
+        s.copy(xp = 0, goals = s.goals.map { it.copy(donePeriod = "") })
+    }
+
+    fun eraseAll(context: Context) = change(context) { AppState() }
 
     fun nextWidgetCategory(context: Context) = change(context) {
         val all = Category.entries

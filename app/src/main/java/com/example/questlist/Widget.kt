@@ -29,6 +29,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import kotlinx.coroutines.delay
 
 private val goalIdKey = ActionParameters.Key<Long>("goalId")
 
@@ -94,8 +95,13 @@ class QuestWidget : GlanceAppWidget() {
 class ToggleAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[goalIdKey] ?: return
-        Repo.toggle(context, id)
+        val win = Repo.toggle(context, id)
         QuestWidget().update(context, glanceId)
+        if (win != null) {
+            Celebrate.notify(context, win)
+            Celebrate.playSound(context)
+            delay(Celebrate.MAX_SOUND_MS) // keeps the app awake while the sound plays
+        }
     }
 }
 
