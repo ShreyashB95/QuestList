@@ -30,7 +30,8 @@ data class Goal(
     val title: String,
     val category: Category,
     val donePeriod: String = "",
-    val reminderAt: Long? = null
+    val reminderAt: Long? = null,
+    val repeatDaily: Boolean = false
 ) {
     val isDone: Boolean get() = donePeriod == category.period()
 }
@@ -100,20 +101,39 @@ object Repo {
             .edit().putString(KEY, encode(next)).apply()
     }
 
-    fun add(context: Context, title: String, category: Category, reminderAt: Long? = null) {
+    fun add(
+        context: Context,
+        title: String,
+        category: Category,
+        reminderAt: Long? = null,
+        repeatDaily: Boolean = false
+    ) {
         val id = System.currentTimeMillis()
         val cleanTitle = title.trim()
+        val shouldRepeat = category == Category.DAILY && reminderAt != null && repeatDaily
         change(context) {
-            it.copy(goals = it.goals + Goal(id, cleanTitle, category, reminderAt = reminderAt))
+            it.copy(
+                goals = it.goals + Goal(
+                    id = id,
+                    title = cleanTitle,
+                    category = category,
+                    reminderAt = reminderAt,
+                    repeatDaily = shouldRepeat
+                )
+            )
         }
         if (reminderAt != null && reminderAt > System.currentTimeMillis()) {
-            ReminderScheduler.scheduleReminder(context, id.toInt(), cleanTitle, reminderAt)
+            ReminderScheduler.scheduleReminder(context, id, cleanTitle, reminderAt, shouldRepeat)
         }
+    }
+
+    fun updateReminderTime(context: Context, id: Long, nextReminderAt: Long) = change(context) { s ->
+        s.copy(goals = s.goals.map { if (it.id == id) it.copy(reminderAt = nextReminderAt) else it })
     }
 
     /** Deleting keeps the XP already earned and cancels any reminder. */
     fun delete(context: Context, id: Long) {
-        ReminderScheduler.cancelReminder(context, id.toInt())
+        ReminderScheduler.cancelReminder(context, id)
         change(context) { s ->
             s.copy(goals = s.goals.filterNot { it.id == id })
         }
@@ -129,7 +149,9 @@ object Repo {
             val updated = goal.copy(donePeriod = if (wasDone) "" else goal.category.period())
             val xp = maxOf(0, s.xp + if (wasDone) -goal.category.xp else goal.category.xp)
             if (!wasDone) {
-                ReminderScheduler.cancelReminder(context, id.toInt())
+                if (!goal.repeatDaily) {
+                    ReminderScheduler.cancelReminder(context, id)
+                }
                 val rank = if (Levels.level(xp) > Levels.level(s.xp)) Levels.title(xp) else null
                 win = Win(goal.title, goal.category.xp, rank)
             }
@@ -143,7 +165,7 @@ object Repo {
     }
 
     fun eraseAll(context: Context) {
-        state(context).value.goals.forEach { ReminderScheduler.cancelReminder(context, it.id.toInt()) }
+        state(context).value.goals.forEach { ReminderScheduler.cancelReminder(context, it.id) }
         change(context) { AppState() }
     }
 
@@ -165,6 +187,7 @@ object Repo {
                     JSONObject().put("id", it.id).put("title", it.title)
                         .put("category", it.category.name).put("done", it.donePeriod)
                         .put("reminderAt", it.reminderAt ?: JSONObject.NULL)
+                        .put("repeatDaily", it.repeatDaily)
                 )
             }
         })
@@ -177,10 +200,11 @@ object Repo {
             goals = (0 until array.length()).map { i ->
                 val g = array.getJSONObject(i)
                 val rem = if (g.has("reminderAt") && !g.isNull("reminderAt")) g.getLong("reminderAt") else null
+                val rep = g.optBoolean("repeatDaily", false)
                 Goal(
                     g.getLong("id"), g.getString("title"),
                     Category.valueOf(g.getString("category")), g.getString("done"),
-                    rem
+                    rem, rep
                 )
             },
             xp = json.getInt("xp"),
